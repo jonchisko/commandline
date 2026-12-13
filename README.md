@@ -11,3 +11,8 @@
 [![GitHub issues](https://img.shields.io/github/issues/jonchisko/commandline)](https://github.com/jonchisko/commandline/issues)
 
 Commandline is a simple commandline parsing library. Still `WIP`.
+
+## License
+
+This project is licensed under the MIT License.
+See the [LICENSE](LICENSE) file for details.
