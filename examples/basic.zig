@@ -43,25 +43,10 @@ pub fn main(init: std.process.Init) !void {
 
     const argv = try init.minimal.args.toSlice(arena);
 
-    const arguments = try arena.alloc(
-        []const u8,
-        argv[1..].len,
-    );
-
-    for (argv[1..], arguments) |arg, *dest| {
-        dest.* = arg;
-    }
-
-    const input = try std.mem.join(
-        arena,
-        " ",
-        arguments,
-    );
-
     var parsed = try command.parseArguments(
         init.io,
         allocator,
-        input,
+        argv[1..],
     );
 
     defer parsed.deinit(allocator);

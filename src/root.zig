@@ -44,10 +44,7 @@ pub const Command = struct {
 
     const Self = @This();
 
-    pub fn parseArguments(self: *const Self, io: Io, allocator: std.mem.Allocator, arguments: []const u8) !ParsedArguments {
-        var tokens = try tokenize_arguments(allocator, arguments);
-        defer tokens.deinit(allocator);
-
+    pub fn parseArguments(self: *const Self, io: Io, allocator: std.mem.Allocator, tokens: []const []const u8) !ParsedArguments {
         var position: usize = 0;
         var current_command = self;
         var options_seen: bool = false;
@@ -63,7 +60,7 @@ pub const Command = struct {
         }
 
         // There are no tokens, it just the main command
-        if (tokens.items.len == 0) {
+        if (tokens.len == 0) {
             return ParsedArguments{
                 .io = io,
                 .options = all_options,
@@ -75,15 +72,15 @@ pub const Command = struct {
         try add_command_options(allocator, current_command.options, &all_options, true);
         try add_help_option(allocator, &all_options);
 
-        while (position < tokens.items.len) {
-            const token = tokens.items[position];
+        while (position < tokens.len) {
+            const token = tokens[position];
             if (is_option(token)) {
                 // On first option, add all non-inherited options for the now known last sub command
                 if (!options_seen) {
                     try add_command_options(allocator, current_command.options, &all_options, false);
                 }
 
-                try process_option(allocator, token, tokens.items[0..], &all_options, &position);
+                try process_option(allocator, token, tokens[0..], &all_options, &position);
                 options_seen = true;
             } else if (!options_seen) {
                 const previous_command = current_command;
@@ -172,20 +169,6 @@ pub const Command = struct {
         }
 
         return result;
-    }
-
-    fn tokenize_arguments(allocator: std.mem.Allocator, arguments: []const u8) !std.ArrayList([]const u8) {
-        var tokens: std.ArrayList([]const u8) = .empty;
-        errdefer tokens.deinit(allocator);
-
-        var split_iter = std.mem.splitAny(u8, arguments, " ");
-
-        while (split_iter.next()) |token| {
-            if (token.len == 0) continue;
-            try tokens.append(allocator, token);
-        }
-
-        return tokens;
     }
 };
 
@@ -418,19 +401,27 @@ fn get_command_with_subcommand_and_options() Command {
 
 test "Flag help success" {
     const cmd = get_simple_command_with_two_options();
-    const allocator = std.debug.getDebugInfoAllocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    var result = try cmd.parseArguments(io, allocator, "--help");
+    const arg_tokens = [_][:0]const u8{
+        "--help",
+    };
+
+    var result = try cmd.parseArguments(io, allocator, &arg_tokens);
     defer result.deinit(allocator);
 }
 
 test "Flag first_option success" {
     const cmd = get_simple_command_with_two_options();
-    const allocator = std.debug.getDebugInfoAllocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    var result = try cmd.parseArguments(io, allocator, "--first_option");
+    const arg_tokens = [_][:0]const u8{
+        "--first_option",
+    };
+
+    var result = try cmd.parseArguments(io, allocator, &arg_tokens);
     defer result.deinit(allocator);
 
     const first_option_value = try result.get_value(bool, "first_option") orelse false;
@@ -439,30 +430,45 @@ test "Flag first_option success" {
 
 test "Flag required option not given fail" {
     const cmd = get_simple_command_with_two_options();
-    const allocator = std.debug.getDebugInfoAllocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    const result = cmd.parseArguments(io, allocator, "-s -10");
+    const arg_tokens = [_][:0]const u8{
+        "-s",
+        "-10",
+    };
 
-    try std.testing.expect(result == ParseError.MissingRequiredOption);
+    const result = cmd.parseArguments(io, allocator, &arg_tokens);
+
+    try std.testing.expectError(ParseError.MissingRequiredOption, result);
 }
 
 test "Flag first_option no shortname fail" {
     const cmd = get_simple_command_with_two_options();
-    const allocator = std.debug.getDebugInfoAllocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    const result = cmd.parseArguments(io, allocator, "-f --second_option -10");
+    const arg_tokens = [_][:0]const u8{
+        "-f",
+        "--second_option",
+        "-10",
+    };
 
-    try std.testing.expect(result == ParseError.UnknownOption);
+    const result = cmd.parseArguments(io, allocator, &arg_tokens);
+
+    try std.testing.expectError(ParseError.UnknownOption, result);
 }
 
 test "Flag second_option not given success" {
     const cmd = get_simple_command_with_two_options();
-    const allocator = std.debug.getDebugInfoAllocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    var result = try cmd.parseArguments(io, allocator, "--first_option");
+    const arg_tokens = [_][:0]const u8{
+        "--first_option",
+    };
+
+    var result = try cmd.parseArguments(io, allocator, &arg_tokens);
     defer result.deinit(allocator);
 
     const second_option_value = try result.get_value(i32, "second_option") orelse 0;
@@ -471,10 +477,16 @@ test "Flag second_option not given success" {
 
 test "Flag second_option given success" {
     const cmd = get_simple_command_with_two_options();
-    const allocator = std.debug.getDebugInfoAllocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    var result = try cmd.parseArguments(io, allocator, "--first_option -s -10");
+    const arg_tokens = [_][:0]const u8{
+        "--first_option",
+        "-s",
+        "-10",
+    };
+
+    var result = try cmd.parseArguments(io, allocator, &arg_tokens);
     defer result.deinit(allocator);
 
     const second_option_value = try result.get_value(i32, "second_option") orelse 0;
@@ -483,38 +495,58 @@ test "Flag second_option given success" {
 
 test "Flag both_options given success" {
     const cmd = get_simple_command_with_two_options();
-    const allocator = std.debug.getDebugInfoAllocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    var result = try cmd.parseArguments(io, allocator, "--first_option --second_option -10");
+    const arg_tokens = [_][:0]const u8{
+        "--first_option",
+        "--second_option",
+        "-10",
+    };
+
+    var result = try cmd.parseArguments(io, allocator, &arg_tokens);
     defer result.deinit(allocator);
 
     const first_option_value = try result.get_value(bool, "first_option") orelse false;
     const second_option_value = try result.get_value(i32, "second_option") orelse 0;
+
     try std.testing.expect(first_option_value);
     try std.testing.expect(second_option_value == -10);
 }
 
 test "Flag interchanging format success" {
     const cmd = get_simple_command_with_two_options();
-    const allocator = std.debug.getDebugInfoAllocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    var result = try cmd.parseArguments(io, allocator, "-first_option --s -10");
+    const arg_tokens = [_][:0]const u8{
+        "-first_option",
+        "--s",
+        "-10",
+    };
+
+    var result = try cmd.parseArguments(io, allocator, &arg_tokens);
     defer result.deinit(allocator);
 
     const first_option_value = try result.get_value(bool, "first_option") orelse false;
     const second_option_value = try result.get_value(i32, "second_option") orelse 0;
+
     try std.testing.expect(first_option_value);
     try std.testing.expect(second_option_value == -10);
 }
 
 test "Invoke command with options success" {
     const cmd = get_simple_command_with_two_options();
-    const allocator = std.debug.getDebugInfoAllocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    var result = try cmd.parseArguments(io, allocator, "-first_option --s -10");
+    const arg_tokens = [_][:0]const u8{
+        "-first_option",
+        "--s",
+        "-10",
+    };
+
+    var result = try cmd.parseArguments(io, allocator, &arg_tokens);
     defer result.deinit(allocator);
 
     result.invoke();
@@ -522,10 +554,12 @@ test "Invoke command with options success" {
 
 test "Invoke command with no options success" {
     const cmd = get_simple_command_with_two_options();
-    const allocator = std.debug.getDebugInfoAllocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    var result = try cmd.parseArguments(io, allocator, "");
+    const arg_tokens = [_][:0]const u8{};
+
+    var result = try cmd.parseArguments(io, allocator, &arg_tokens);
     defer result.deinit(allocator);
 
     result.invoke();
@@ -533,10 +567,14 @@ test "Invoke command with no options success" {
 
 test "Invoke sub command with no options success" {
     const cmd = get_command_with_subcommand_and_options();
-    const allocator = std.debug.getDebugInfoAllocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    var result = try cmd.parseArguments(io, allocator, "sub_command_first");
+    const arg_tokens = [_][:0]const u8{
+        "sub_command_first",
+    };
+
+    var result = try cmd.parseArguments(io, allocator, &arg_tokens);
     defer result.deinit(allocator);
 
     result.invoke();
@@ -544,10 +582,15 @@ test "Invoke sub command with no options success" {
 
 test "Invoke sub sub command with no options success" {
     const cmd = get_command_with_subcommand_and_options();
-    const allocator = std.debug.getDebugInfoAllocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    var result = try cmd.parseArguments(io, allocator, "sub_command_first sub_sub_command_first");
+    const arg_tokens = [_][:0]const u8{
+        "sub_command_first",
+        "sub_sub_command_first",
+    };
+
+    var result = try cmd.parseArguments(io, allocator, &arg_tokens);
     defer result.deinit(allocator);
 
     result.invoke();
