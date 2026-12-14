@@ -15,7 +15,7 @@
 
 Commandline is a simple commandline parsing library. Still `WIP`. Readme: **TODO**
 
-## How to use the library
+## How to add the library to your own project
 
 ### Fetch the library
 
@@ -56,6 +56,9 @@ pub fn build(b: *std.Build) void {
 }
 ```
 
+## Examples
+**Todo** -> link to examples in the folder
+**Todo** -> add some examples directly to the readme
 
 ## License
 
